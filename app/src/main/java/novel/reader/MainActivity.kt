@@ -76,13 +76,14 @@ class MainActivity : ComponentActivity() {
                             if (page.isNotEmpty()) {
                                 androidx.activity.compose.BackHandler { page = "" }
                                 OutlinedButton({ page = "" }) { Text("Back to settings") }
-                                ModelsScreen()
+                                if (page == "models") ModelsScreen() else Licenses()
                                 return@Column
                             }
                             Button(::toggle, Modifier.fillMaxWidth().heightIn(min = 68.dp)) {
                                 Text(if (active) "Stop" else "Start", style = MaterialTheme.typography.titleLarge)
                             }
                             OutlinedButton({ page = "models" }, enabled = !active) { Text("Voice models") }
+                            TextButton({ page = "licenses" }) { Text("Licenses") }
                             OutlinedTextField(prefs.profile, { save(prefs.copy(profile = it)) },
                                 enabled = !active, label = { Text("Game profile") }, singleLine = true)
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
