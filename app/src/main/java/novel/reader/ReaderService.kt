@@ -1,7 +1,9 @@
 package novel.reader
 
 import android.app.*
-import android.content.Intent
+import novel.reader.settings.*
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.Preferences
 import android.media.projection.*
 import android.os.*
 import androidx.compose.runtime.mutableStateOf
@@ -40,6 +42,19 @@ class ReaderService : Service() {
             controls = Controls(this, { paused = it; refresh() }, { stopSelf() }, { repeatLine() }, { select() })
             active.value = true
             screen = Screen(this, projection!!, ::process)
+            scope.launch {
+                store.data.collect {
+                    val next = it.options()
+                    if (next.voice.language != options.voice.language) {
+                        stable = novel.reader.detection.Stability()
+                        last = ""
+                    }
+                    saved = it
+                    options = next
+                    area = it.region(resources.configuration.orientation)
+                    refresh()
+                }
+            }
         }.onFailure {
             android.util.Log.e("Reader", "Start failed", it)
             stopSelf()
@@ -47,11 +62,17 @@ class ReaderService : Service() {
         return START_NOT_STICKY
     }
 
+    private var saved: Preferences? = null
+    private var options = Options()
+    private val panel by lazy { novel.reader.overlay.Panel(this) }
     private var last = ""
     private var stable = novel.reader.detection.Stability()
-    private val speech by lazy { novel.reader.speech.Speech(this) { _, _ -> } }
+    private val speech by lazy { novel.reader.speech.Speech(this) { parts, index ->
+        val box = area
+        if (options.panel && box != null) panel.show(parts, index, options.font, box)
+    } }
     private fun repeatLine() {
-        if (last.isNotBlank() && !paused) speech.read(last, MainActivity.selected)
+        if (last.isNotBlank() && !paused) speech.read(last, options.voice)
     }
     private val scope = MainScope()
     private var screen: Screen? = null
@@ -71,6 +92,7 @@ class ReaderService : Service() {
 
     override fun onConfigurationChanged(config: android.content.res.Configuration) {
         super.onConfigurationChanged(config)
+        area = saved?.region(config.orientation)
         selection?.close()
         selection = null
         refresh()
@@ -80,6 +102,7 @@ class ReaderService : Service() {
         screen?.pause()
         stable.interrupt()
         speech.stop()
+        panel.hide()
         if (paused || !power.isInteractive || selection != null) return
         val box = area ?: return
         runCatching { screen?.start(scope, box) }.onFailure { stopSelf() }
@@ -90,6 +113,10 @@ class ReaderService : Service() {
             selection?.close()
             selection = null
             if (box != null) {
+                val key = options.key(resources.configuration.orientation)
+                scope.launch {
+                    store.edit { it[key] = listOf(box.left, box.top, box.right, box.bottom).joinToString(",") }
+                }
                 area = box
                 Toast.makeText(this, "Dialogue area selected", Toast.LENGTH_SHORT).show()
             }
@@ -100,7 +127,7 @@ class ReaderService : Service() {
 
     private val recognizer by lazy { novel.reader.ocr.Recognizer(applicationContext) }
     private suspend fun process(bitmap: android.graphics.Bitmap): Boolean {
-        val language = MainActivity.selected.language
+        val language = options.voice.language
         val text = try {
             withContext(Dispatchers.Default) { recognizer.read(bitmap, language) }
         } catch (e: CancellationException) {
@@ -122,6 +149,7 @@ class ReaderService : Service() {
         unregisterReceiver(receiver)
         scope.cancel()
         speech.close()
+        panel.hide()
         selection?.close()
         screen?.close()
         Thread { recognizer.close() }.start()

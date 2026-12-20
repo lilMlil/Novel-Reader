@@ -37,12 +37,15 @@ class Screen(private val context: Context, private val projection: MediaProjecti
             (box.right * width).toInt(), (box.bottom * height).toInt())
         job = scope.launch {
             var quiet = 0
+            val rowBytes = crop.width() * 4
+            val region = java.nio.ByteBuffer.allocate(rowBytes * crop.height())
+            var needConfirmation = false
             while (isActive) {
+                val started = android.os.SystemClock.elapsedRealtime()
                 val frame = source.acquireLatestImage()?.use { image ->
                     val plane = image.planes[0]
                     val pixels = plane.buffer
-                    val rowBytes = crop.width() * 4
-                    val region = java.nio.ByteBuffer.allocate(rowBytes * crop.height())
+                    region.clear()
                     for (y in crop.top until crop.bottom) {
                         val offset = y * plane.rowStride + crop.left * plane.pixelStride
                         pixels.limit(offset + rowBytes)
@@ -54,10 +57,19 @@ class Screen(private val context: Context, private val projection: MediaProjecti
                         .apply { copyPixelsFromBuffer(region) }
                 }
                 if (frame != null) {
-                    try { quiet = if (consume(frame)) 0 else quiet + 1 }
+                    try {
+                        needConfirmation = consume(frame)
+                        quiet = if (needConfirmation) 0 else quiet + 1
+                    }
                     finally { frame.recycle() }
+                } else if (needConfirmation) {
+                    // Static games can stop submitting buffers. Ask for a fresh draw.
+                    display?.surface = null
+                    display?.surface = source.surface
+                    needConfirmation = false
                 }
-                delay(if (quiet > 12) 850L else 280L)
+                val elapsed = android.os.SystemClock.elapsedRealtime() - started
+                delay(maxOf(30L, (if (quiet > 12) 850L else 320L) - elapsed))
             }
         }
     }

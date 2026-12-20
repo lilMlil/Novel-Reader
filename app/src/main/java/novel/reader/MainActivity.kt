@@ -1,9 +1,14 @@
 package novel.reader
 
 import android.os.Bundle
+import novel.reader.settings.*
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import android.content.Intent
 import android.provider.Settings
-import android.media.projection.MediaProjectionManager
+import android.media.projection.*
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -16,14 +21,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
 class MainActivity : ComponentActivity() {
-    companion object { var selected = novel.reader.speech.VoiceOptions() }
     private val service get() = Intent(this, ReaderService::class.java)
     private val capture = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         if (it.resultCode == RESULT_OK && it.data != null)
             startForegroundService(service.putExtra("grant", it.data))
     }
     private fun share() {
-        capture.launch(getSystemService(MediaProjectionManager::class.java)!!.createScreenCaptureIntent())
+        val manager = getSystemService(MediaProjectionManager::class.java)!!
+        capture.launch(if (android.os.Build.VERSION.SDK_INT >= 34)
+            manager.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
+        else manager.createScreenCaptureIntent())
     }
     private val notifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { share() }
     private fun ask() {
@@ -43,23 +50,49 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme()) {
-                Surface(Modifier.fillMaxSize()) {
-                    Column(Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        var language by remember { mutableStateOf("ru") }
-                        var speed by remember { mutableFloatStateOf(1f) }
-                        var pitch by remember { mutableFloatStateOf(1f) }
-                        Text("Novel Reader", style = MaterialTheme.typography.headlineLarge)
-                        Button(::toggle, Modifier.fillMaxWidth().heightIn(min = 68.dp)) { Text(if (ReaderService.active.value) "Stop" else "Start") }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            for ((code, label) in listOf("ru" to "Русский", "en" to "English"))
-                                FilterChip(language == code, { language = code; selected = selected.copy(language = code) }, { Text(label) }, Modifier.heightIn(min = 48.dp))
+            var loaded by remember { mutableStateOf<Options?>(null) }
+            LaunchedEffect(Unit) { loaded = store.data.first().options() }
+            val prefs = loaded ?: return@setContent
+            val voice = prefs.voice
+            val scope = rememberCoroutineScope()
+            fun save(value: Options) {
+                loaded = value
+                scope.launch { value.save(applicationContext) }
+            }
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale * prefs.scale)) {
+                MaterialTheme(colorScheme = darkColorScheme()) {
+                    Surface(Modifier.fillMaxSize()) {
+                        Column(Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text("Novel Reader", style = MaterialTheme.typography.headlineLarge)
+                            val active = ReaderService.active.value
+                            Button(::toggle, Modifier.fillMaxWidth().heightIn(min = 68.dp)) {
+                                Text(if (active) "Stop" else "Start", style = MaterialTheme.typography.titleLarge)
+                            }
+                            OutlinedTextField(prefs.profile, { save(prefs.copy(profile = it)) },
+                                enabled = !active, label = { Text("Game profile") }, singleLine = true)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                for ((code, label) in listOf("ru" to "Русский", "en" to "English"))
+                                    FilterChip(voice.language == code,
+                                        { save(prefs.copy(voice = voice.copy(language = code))) },
+                                        { Text(label) }, Modifier.heightIn(min = 48.dp))
+                            }
+                            Scale("Speed", voice.speed, .5f..2f) { save(prefs.copy(voice = voice.copy(speed = it))) }
+                            Scale("Pitch", voice.pitch, .5f..2f) { save(prefs.copy(voice = voice.copy(pitch = it))) }
+                            Text("Quick setup", style = MaterialTheme.typography.titleLarge)
+                            Text("1. Install an offline voice in Android settings.\n2. Name your game, tap Start and share the whole screen.\n3. Open the game. Tap Area and outline the dialogue once per orientation.")
+                            HorizontalDivider()
+                            Text("Reading", style = MaterialTheme.typography.titleLarge)
+                            Toggle("Read speaker names", voice.speaker) { save(prefs.copy(voice = voice.copy(speaker = it))) }
+                            Toggle("Pause between sentences", voice.split) { save(prefs.copy(voice = voice.copy(split = it))) }
+                            if (voice.split) Scale("Pause (ms)", voice.gap.toFloat(), 0f..2000f) {
+                                save(prefs.copy(voice = voice.copy(gap = it.toLong())))
+                            }
+                            Toggle("Reader panel", prefs.panel) { save(prefs.copy(panel = it)) }
+                            if (prefs.panel) Scale("Panel font (sp)", prefs.font, 16f..44f) { save(prefs.copy(font = it)) }
+                            Scale("Interface size", prefs.scale, 1f..1.6f) { save(prefs.copy(scale = it)) }
                         }
-                        Scale("Speed", speed, .5f..2f) { speed = it; selected = selected.copy(speed = it) }
-                        Scale("Pitch", pitch, .5f..2f) { pitch = it; selected = selected.copy(pitch = it) }
-                        Text("Quick setup", style = MaterialTheme.typography.titleLarge)
-                        Text("1. Install an offline voice in Android settings.\n2. Tap Start and share the whole screen.\n3. Open your game and use Area to outline the dialogue.")
                     }
                 }
             }
@@ -68,7 +101,15 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun Scale(label: String, value: Float, range: ClosedFloatingPointRange<Float>, change: (Float) -> Unit) {
+private fun Toggle(label: String, value: Boolean, change: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f))
+        Switch(value, change)
+    }
+}
+
+@Composable
+private fun Scale(label: String, value: Float, range: ClosedFloatingPointRange<Float>, change: (Float) -> Unit) {
     Text("$label   ${"%.2f".format(value)}")
     Slider(value, change, valueRange = range)
 }

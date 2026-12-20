@@ -64,6 +64,10 @@ class Speech(private val context: Context, private val highlight: (List<String>,
         sentences.setText(body)
         parts = buildList {
             if (named) add(label!!.groupValues[1])
+            if (!settings.split) {
+                add(body)
+                return@buildList
+            }
             var start = sentences.first()
             var end = sentences.next()
             while (end != BreakIterator.DONE) {
@@ -105,7 +109,6 @@ class Speech(private val context: Context, private val highlight: (List<String>,
 
     fun stop() {
         generation++
-        
         tts?.stop()
         parts = emptyList()
     }
