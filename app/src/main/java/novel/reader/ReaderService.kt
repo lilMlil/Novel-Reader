@@ -47,7 +47,12 @@ class ReaderService : Service() {
         return START_NOT_STICKY
     }
 
-    private fun repeatLine() {}
+    private var last = ""
+    private var stable = novel.reader.detection.Stability()
+    private val speech by lazy { novel.reader.speech.Speech(this) { _, _ -> } }
+    private fun repeatLine() {
+        if (last.isNotBlank() && !paused) speech.read(last, MainActivity.selected)
+    }
     private val scope = MainScope()
     private var screen: Screen? = null
     private var selection: Selection? = null
@@ -73,6 +78,8 @@ class ReaderService : Service() {
 
     private fun refresh() {
         screen?.pause()
+        stable.interrupt()
+        speech.stop()
         if (paused || !power.isInteractive || selection != null) return
         val box = area ?: return
         runCatching { screen?.start(scope, box) }.onFailure { stopSelf() }
@@ -92,9 +99,8 @@ class ReaderService : Service() {
     }
 
     private val recognizer by lazy { novel.reader.ocr.Recognizer(applicationContext) }
-    private var previous = ""
     private suspend fun process(bitmap: android.graphics.Bitmap): Boolean {
-        val language = MainActivity.selected
+        val language = MainActivity.selected.language
         val text = try {
             withContext(Dispatchers.Default) { recognizer.read(bitmap, language) }
         } catch (e: CancellationException) {
@@ -104,16 +110,18 @@ class ReaderService : Service() {
             stopSelf()
             return false
         }
-        val changed = previous != text
-        previous = text
-        if (changed && text.isNotBlank()) Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
-        return changed
+        stable.accept(text)?.let {
+            last = it
+            repeatLine()
+        }
+        return stable.changed
     }
 
     override fun onDestroy() {
         active.value = false
         unregisterReceiver(receiver)
         scope.cancel()
+        speech.close()
         selection?.close()
         screen?.close()
         Thread { recognizer.close() }.start()

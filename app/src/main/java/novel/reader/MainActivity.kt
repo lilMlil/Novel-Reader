@@ -16,7 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
 class MainActivity : ComponentActivity() {
-    companion object { var selected = "ru" }
+    companion object { var selected = novel.reader.speech.VoiceOptions() }
     private val service get() = Intent(this, ReaderService::class.java)
     private val capture = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         if (it.resultCode == RESULT_OK && it.data != null)
@@ -54,10 +54,10 @@ class MainActivity : ComponentActivity() {
                         Button(::toggle, Modifier.fillMaxWidth().heightIn(min = 68.dp)) { Text(if (ReaderService.active.value) "Stop" else "Start") }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             for ((code, label) in listOf("ru" to "Русский", "en" to "English"))
-                                FilterChip(language == code, { language = code; selected = code }, { Text(label) }, Modifier.heightIn(min = 48.dp))
+                                FilterChip(language == code, { language = code; selected = selected.copy(language = code) }, { Text(label) }, Modifier.heightIn(min = 48.dp))
                         }
-                        Scale("Speed", speed, .5f..2f) { speed = it }
-                        Scale("Pitch", pitch, .5f..2f) { pitch = it }
+                        Scale("Speed", speed, .5f..2f) { speed = it; selected = selected.copy(speed = it) }
+                        Scale("Pitch", pitch, .5f..2f) { pitch = it; selected = selected.copy(pitch = it) }
                         Text("Quick setup", style = MaterialTheme.typography.titleLarge)
                         Text("1. Install an offline voice in Android settings.\n2. Tap Start and share the whole screen.\n3. Open your game and use Area to outline the dialogue.")
                     }
