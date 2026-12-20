@@ -10,8 +10,9 @@ android {
         applicationId 'novel.reader'
         minSdk 26
         targetSdk 35
-        versionCode 3
-        versionName '1.1.1'
+        versionCode 4
+        ndk { abiFilters "arm64-v8a" }
+        versionName '1.2'
     }
     buildFeatures { compose true }
     compileOptions {
@@ -27,4 +28,29 @@ dependencies {
     implementation libs.tess
     implementation libs.store
     testImplementation libs.junit
+}
+
+// Use a single ONNX Runtime for the Java API and sherpa's native C API.
+def sherpa = layout.buildDirectory.file("vendor/sherpa-1.12.20.aar")
+def prepareSherpa = tasks.register("prepareSherpa") {
+    outputs.file(sherpa)
+    doLast {
+        def target = sherpa.get().asFile
+        target.parentFile.mkdirs()
+        def archive = new File(temporaryDir, "original.aar")
+        new URL("https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.12.20/sherpa-onnx-1.12.20.aar").withInputStream {
+            archive.withOutputStream { out -> out << it }
+        }
+        def digest = java.security.MessageDigest.getInstance("SHA-256").digest(archive.bytes).encodeHex().toString()
+        if (digest != "e3905b1258b577d8d374db798618602ceaaff5805cbf9b356ab25267cd98144d")
+            throw new GradleException("Unexpected sherpa AAR checksum")
+        ant.zip(destfile: target) {
+            zipfileset(src: archive, excludes: "jni/**/libonnxruntime.so")
+        }
+    }
+}
+dependencies {
+    implementation libs.ort
+    implementation libs.compress
+    implementation files(sherpa).builtBy(prepareSherpa)
 }
