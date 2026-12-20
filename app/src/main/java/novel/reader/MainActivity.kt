@@ -92,7 +92,7 @@ class MainActivity : ComponentActivity() {
                                         { Text(label) }, Modifier.heightIn(min = 48.dp))
                             }
                             Scale("Speed", voice.speed, .5f..2f) { save(prefs.copy(voice = voice.copy(speed = it))) }
-                            Scale("Pitch", voice.pitch, .5f..2f) { save(prefs.copy(voice = voice.copy(pitch = it))) }
+                            if (voice.neural.isEmpty() || voice.language != "ru") Scale("Pitch", voice.pitch, .5f..2f) { save(prefs.copy(voice = voice.copy(pitch = it))) }
                             VoiceSettings(voice, refresh) { save(prefs.copy(voice = it)) }
                             Text("Quick setup", style = MaterialTheme.typography.titleLarge)
                             Text("1. Install an offline voice in Android settings.\n2. Name your game, tap Start and share the whole screen.\n3. Open the game. Tap Area and outline the dialogue once per orientation.")

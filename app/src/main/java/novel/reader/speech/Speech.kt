@@ -31,11 +31,18 @@ class Speech(private val context: Context,
              private val highlight: (List<String>, Int) -> Unit) : SpeechProvider {
     private var provider: SpeechProvider? = null
     private var network = false
+    private var current: Model? = null
     override fun read(text: String, settings: VoiceOptions) {
-        if (provider == null || network != settings.online) {
+        val next = models.find { settings.language == "ru" && !settings.online && settings.neural in it.voices }
+        if (provider == null || network != settings.online || current != next) {
             provider?.close()
             network = settings.online
-            provider = if (network) online.create(context, highlight) else AndroidSpeech(context, highlight)
+            current = next
+            provider = when {
+                next != null -> OfflineEngine(context, next, highlight)
+                network -> online.create(context, highlight)
+                else -> AndroidSpeech(context, highlight)
+            }
         }
         provider!!.read(text, settings)
     }

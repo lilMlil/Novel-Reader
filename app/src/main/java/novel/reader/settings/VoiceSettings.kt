@@ -64,6 +64,26 @@ fun VoiceSettings(settings: VoiceOptions, refresh: Int, save: (VoiceOptions) -> 
     LaunchedEffect(settings) { preview.stop() }
 
     Text("Speech engine and voice", style = MaterialTheme.typography.titleLarge)
+    if (settings.language == "ru") {
+        val selectedModel = models.find { settings.neural in it.voices }
+        val choices = listOf("" to "Android system TTS") + models.flatMap { model ->
+            model.voices.map { it to "${model.title} · $it" }
+        }
+        Picker("Speech", choices.firstOrNull { it.first == settings.neural }?.second ?: "Android system TTS", choices) {
+            save(settings.copy(neural = it, online = false))
+        }
+        if (selectedModel != null) {
+            val transfers by Downloads.state.collectAsState()
+            val installed = transfers[selectedModel.id]?.progress == null && selectedModel.folder(context).isDirectory
+            if (!installed) Text("Download ${selectedModel.title} in Voice models. Until then Android TTS will read your dialogue.")
+            novel.reader.Toggle("Clarity mode · 85% speed", settings.clarity) { save(settings.copy(clarity = it)) }
+            OutlinedButton({
+                preview.read("Привет, Анна, сегодня в нашем городе прекрасная погода.",
+                    settings.copy(benchmark = true))
+            }, enabled = installed) { Text("Test voice · ${settings.neural}") }
+            return
+        }
+    }
     val system = engines.find { it.name == defaultId }?.let { "System default · ${it.label}" } ?: "System default"
     Picker("Engine", if (settings.engine.isEmpty()) system else
         engines.find { it.name == settings.engine }?.label ?: "Unavailable",

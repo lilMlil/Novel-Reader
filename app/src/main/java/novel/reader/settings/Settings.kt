@@ -24,6 +24,7 @@ data class Options(
             it[booleanPreferencesKey("clarity")] = voice.clarity
             it[booleanPreferencesKey("online")] = voice.online
             it[stringPreferencesKey("engine")] = voice.engine
+            it[stringPreferencesKey("neural")] = voice.neural
             it[stringPreferencesKey("voices")] = JSONObject(voice.choices).toString()
             it[stringPreferencesKey("dictionary")] = JSONObject(voice.dictionary).toString()
             it[floatPreferencesKey("speed")] = voice.speed
@@ -50,6 +51,7 @@ fun Preferences.options() = Options(
         clarity = get(booleanPreferencesKey("clarity")) ?: false,
         online = get(booleanPreferencesKey("online")) ?: false,
         engine = get(stringPreferencesKey("engine")).orEmpty(),
+        neural = get(stringPreferencesKey("neural")).orEmpty(),
         choices = entriesFor("voices"),
         dictionary = entriesFor("dictionary")
     ),

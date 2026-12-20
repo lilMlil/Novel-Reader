@@ -5,6 +5,7 @@ data class VoiceOptions(
     val split: Boolean = true, val gap: Long = 300, val speaker: Boolean = true,
     val clarity: Boolean = false, val engine: String = "", val online: Boolean = false,
     val choices: Map<String, String> = emptyMap(),
+    val neural: String = "", val benchmark: Boolean = false,
     val dictionary: Map<String, String> = emptyMap()
 ) {
     val key get() = "$engine/$language/$online"
