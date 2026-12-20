@@ -13,6 +13,14 @@ interface SpeechProvider : AutoCloseable {
     fun stop()
 }
 
+interface TtsEngine : SpeechProvider {
+    fun speak(text: String)
+    fun isSpeaking(): Boolean
+    fun setRate(rate: Float)
+    fun listVoices(): List<String>
+    fun setVoice(name: String)
+}
+
 fun interface ProviderFactory {
     fun create(context: Context, highlight: (List<String>, Int) -> Unit): SpeechProvider
 }
@@ -41,7 +49,14 @@ fun Collection<Voice>.available(language: String, online: Boolean) = filter {
 }.sortedWith(compareByDescending<Voice> { it.quality }.thenBy { it.name })
 
 class AndroidSpeech(private val context: Context,
-                    private val highlight: (List<String>, Int) -> Unit) : SpeechProvider {
+                    private val highlight: (List<String>, Int) -> Unit) : TtsEngine {
+    override fun speak(text: String) = read(text, options)
+    override fun isSpeaking() = queue.isNotEmpty()
+    override fun setRate(rate: Float) { options = options.copy(speed = rate) }
+    override fun listVoices() = tts?.voices.orEmpty().available(options.language, options.online).map { it.name }
+    override fun setVoice(name: String) {
+        options = options.copy(choices = options.choices + (options.key to name))
+    }
     private val main = Handler(Looper.getMainLooper())
     private var generation = 0
     private var binding = 0
@@ -84,7 +99,11 @@ class AndroidSpeech(private val context: Context,
         }
         override fun onError(id: String) = dispatch(id) { errorMessage() }
         override fun onDone(id: String) = dispatch(id) { i ->
-            if (i == queue.lastIndex) highlight(parts, -1) else play(i + 1)
+            if (i == queue.lastIndex) {
+                highlight(parts, -1)
+                queue = emptyList()
+                generation++
+            } else play(i + 1)
         }
     }
 
@@ -163,6 +182,8 @@ class AndroidSpeech(private val context: Context,
     }
 
     private fun errorMessage() {
+        queue = emptyList()
+        generation++
         highlight(parts, -1)
         Toast.makeText(context, "Check the selected TTS engine and ${options.language} voice",
             Toast.LENGTH_LONG).show()
