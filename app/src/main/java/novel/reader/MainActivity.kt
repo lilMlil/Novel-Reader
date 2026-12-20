@@ -1,6 +1,10 @@
 package novel.reader
 
 import android.os.Bundle
+import android.content.Intent
+import android.provider.Settings
+import android.media.projection.MediaProjectionManager
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
@@ -12,6 +16,29 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
 class MainActivity : ComponentActivity() {
+    private val service get() = Intent(this, ReaderService::class.java)
+    private val capture = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        if (it.resultCode == RESULT_OK && it.data != null)
+            startForegroundService(service.putExtra("grant", it.data))
+    }
+    private fun share() {
+        capture.launch(getSystemService(MediaProjectionManager::class.java)!!.createScreenCaptureIntent())
+    }
+    private val notifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { share() }
+    private fun ask() {
+        if (android.os.Build.VERSION.SDK_INT >= 33)
+            notifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        else share()
+    }
+    private val overlay = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        if (Settings.canDrawOverlays(this)) ask()
+    }
+    private fun toggle() {
+        if (ReaderService.active.value) stopService(service)
+        else if (!Settings.canDrawOverlays(this))
+            overlay.launch(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:$packageName")))
+        else ask()
+    }
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         setContent {
@@ -23,7 +50,7 @@ class MainActivity : ComponentActivity() {
                         var speed by remember { mutableFloatStateOf(1f) }
                         var pitch by remember { mutableFloatStateOf(1f) }
                         Text("Novel Reader", style = MaterialTheme.typography.headlineLarge)
-                        Button({}, Modifier.fillMaxWidth().heightIn(min = 68.dp)) { Text("Start") }
+                        Button(::toggle, Modifier.fillMaxWidth().heightIn(min = 68.dp)) { Text(if (ReaderService.active.value) "Stop" else "Start") }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             for ((code, label) in listOf("ru" to "Русский", "en" to "English"))
                                 FilterChip(language == code, { language = code }, { Text(label) }, Modifier.heightIn(min = 48.dp))
