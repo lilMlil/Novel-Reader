@@ -18,6 +18,24 @@ Android 8.0+ (API 26). Reads a selected visual novel dialogue box over other app
 * Turn on **Reader panel** for white text on a dark background. With sentence pauses enabled, yellow marks the current sentence. With splitting off, the whole utterance is highlighted. Set the gap to zero for sentence highlighting without extra silence.
 * Speaker detection accepts a leading label like `Анна: Привет!`. The switch either raises the label pitch or removes the label. Unmarked names are ordinary text.
 
+## Tune Russian speech
+
+1. Choose **Русский**, then open **Engine**. The first choice follows the system default. Android supplies the list of installed engines. When there is only one, links to Google Speech Services and RHVoice appear below it. Install Russian voice data in the engine's settings, then return to Novel Reader.
+2. Open **Voice**. Auto picks the highest quality rating reported by the selected engine. Compare voices with **Test voice** before sharing your screen. The preview uses the same pitch, speed, dictionary and pauses as game dialogue. The app remembers voice names separately for each engine choice, language and offline/online mode in DataStore. An unavailable offline voice falls back to Auto.
+3. Enable **Clarity mode · Russian**. At speed 1.0, speech runs at 0.85×. The speed slider still applies. Internal commas, dashes and ellipses insert 140, 220 and 360 ms of silence respectively. These pauses use Android's silent utterances independently of the sentence pause slider. Decimal commas and hyphenated words stay together.
+4. Under **Pronunciation dictionary**, enter a word and its spoken spelling. For example, try replacing `Анна` with `А́нна` and press **Test voice**. Tap an entry to edit it or **Remove** to delete it. Matching ignores case, uses whole words and runs once. Replacements can contain multiple words. Stress mark support varies by engine. The reader panel keeps the original spelling.
+5. The app joins OCR line breaks, repairs hyphenated line wraps, removes stray symbols and collapses punctuation runs before comparing frames. This can lose meaningful symbols or join a genuine compound across a line break.
+
+### Optional network synthesis
+
+**Online neural voice (requires internet)** is off by default. Turn it on and select a compatible network voice. The engine may send text, including dictionary replacements, to its provider. Avoid using this mode with sensitive content. Switching engines returns to offline mode. If no network voice is available, choose another engine or disable this option. Android reports network requirements but does not certify whether a voice uses neural synthesis. Check the engine's documentation.
+
+The default implementation uses Android TTS for both modes. The engine handles network access under its own permissions. To add a provider, implement `SpeechProvider` and supply an online `ProviderFactory` when constructing `Speech`. Providers must stop pending playback on interruption, release resources on close and deliver highlights on the main thread.
+
+### Voice checks on a phone
+
+Test two voices, restart the app and confirm the last selection. Compare the sample with clarity on and off, then try changing Анна in the dictionary. Test offline in airplane mode. If the engine offers network voices, test one with internet enabled and switch back. In a game, advance during a pause and check that the previous line does not resume.
+
 ## Build and test
 
 Use JDK 17, Android SDK Platform 35 and Build Tools 35.0.0. Set ANDROID_HOME or configure sdk.dir in local.properties. Android Studio can import the project root. The first build needs internet for Gradle, Google Maven, Maven Central and the Tesseract4Android AAR from JitPack.
@@ -40,7 +58,7 @@ Use gradlew.bat on Windows. Dependency versions are in gradle/libs.versions.toml
 
 ## Privacy and limitations
 
-* No account, analytics integration or internet permission. Android MediaProjection delivers full display buffers. Only selected pixels are copied for OCR. The app saves settings and normalized rectangles in DataStore, never screenshots or dialogue. Use a trusted system TTS engine. Only voices advertised as installed and offline are selected.
+* No account, analytics integration or internet permission. Android MediaProjection delivers full display buffers. Only selected pixels are copied for OCR. The app saves settings, pronunciation entries and normalized rectangles in DataStore, never screenshots or dialogue. Use a trusted system TTS engine. Offline mode selects only voices advertised as installed and local. Network synthesis is optional and handled by the selected engine.
 * Full-screen sharing continues across apps. Foreground package names are unavailable with the requested permissions. Profiles are manual and do not restrict capture to a particular game. Pause before leaving a game. Some games block overlays or screen capture, and protected surfaces may appear black.
 * English uses bundled ML Kit Latin. Russian uses Tesseract with bundled rus+eng data. The tessdata_fast files come from Debian tesseract-ocr-rus and tesseract-ocr-eng. Apache 2.0 license and notices are in app/src/main/assets.
 * Grayscale, contrast, inversion and local thresholding help with changing backgrounds. Decorative fonts, noisy artwork, overlapping controls and very small letters can still confuse OCR. Keep controls outside the box. Leave room above or below for the panel.

@@ -5,6 +5,7 @@ import android.graphics.RectF
 import androidx.datastore.preferences.core.*
 import androidx.datastore.preferences.preferencesDataStore
 import novel.reader.speech.VoiceOptions
+import org.json.JSONObject
 
 val Context.store by preferencesDataStore("reader")
 
@@ -20,6 +21,11 @@ data class Options(
     suspend fun save(context: Context) {
         context.store.edit {
             it[stringPreferencesKey("language")] = voice.language
+            it[booleanPreferencesKey("clarity")] = voice.clarity
+            it[booleanPreferencesKey("online")] = voice.online
+            it[stringPreferencesKey("engine")] = voice.engine
+            it[stringPreferencesKey("voices")] = JSONObject(voice.choices).toString()
+            it[stringPreferencesKey("dictionary")] = JSONObject(voice.dictionary).toString()
             it[floatPreferencesKey("speed")] = voice.speed
             it[floatPreferencesKey("pitch")] = voice.pitch
             it[booleanPreferencesKey("speaker")] = voice.speaker
@@ -40,7 +46,12 @@ fun Preferences.options() = Options(
         get(floatPreferencesKey("pitch")) ?: 1f,
         get(booleanPreferencesKey("split")) ?: true,
         get(longPreferencesKey("gap")) ?: 300L,
-        get(booleanPreferencesKey("speaker")) ?: true
+        get(booleanPreferencesKey("speaker")) ?: true,
+        clarity = get(booleanPreferencesKey("clarity")) ?: false,
+        online = get(booleanPreferencesKey("online")) ?: false,
+        engine = get(stringPreferencesKey("engine")).orEmpty(),
+        choices = entriesFor("voices"),
+        dictionary = entriesFor("dictionary")
     ),
     get(stringPreferencesKey("profile")) ?: "Default",
     get(booleanPreferencesKey("panel")) ?: false,
@@ -51,4 +62,9 @@ fun Preferences.options() = Options(
 fun Preferences.region(orientation: Int): RectF? {
     val values = get(options().key(orientation))?.split(',')?.map(String::toFloat) ?: return null
     return RectF(values[0], values[1], values[2], values[3])
+}
+
+private fun Preferences.entriesFor(key: String): Map<String, String> {
+    val json = JSONObject(get(stringPreferencesKey(key)) ?: "{}")
+    return json.keys().asSequence().associateWith { json.getString(it) }
 }

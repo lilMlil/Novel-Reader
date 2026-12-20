@@ -21,6 +21,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
 class MainActivity : ComponentActivity() {
+    private var refresh by mutableIntStateOf(0)
+    override fun onResume() {
+        super.onResume()
+        refresh++
+    }
     private val service get() = Intent(this, ReaderService::class.java)
     private val capture = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         if (it.resultCode == RESULT_OK && it.data != null)
@@ -80,6 +85,7 @@ class MainActivity : ComponentActivity() {
                             }
                             Scale("Speed", voice.speed, .5f..2f) { save(prefs.copy(voice = voice.copy(speed = it))) }
                             Scale("Pitch", voice.pitch, .5f..2f) { save(prefs.copy(voice = voice.copy(pitch = it))) }
+                            VoiceSettings(voice, refresh) { save(prefs.copy(voice = it)) }
                             Text("Quick setup", style = MaterialTheme.typography.titleLarge)
                             Text("1. Install an offline voice in Android settings.\n2. Name your game, tap Start and share the whole screen.\n3. Open the game. Tap Area and outline the dialogue once per orientation.")
                             HorizontalDivider()
@@ -92,6 +98,8 @@ class MainActivity : ComponentActivity() {
                             Toggle("Reader panel", prefs.panel) { save(prefs.copy(panel = it)) }
                             if (prefs.panel) Scale("Panel font (sp)", prefs.font, 16f..44f) { save(prefs.copy(font = it)) }
                             Scale("Interface size", prefs.scale, 1f..1.6f) { save(prefs.copy(scale = it)) }
+                            HorizontalDivider()
+                            Dictionary(voice) { save(prefs.copy(voice = it)) }
                         }
                     }
                 }
@@ -101,7 +109,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun Toggle(label: String, value: Boolean, change: (Boolean) -> Unit) {
+fun Toggle(label: String, value: Boolean, change: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f))
         Switch(value, change)

@@ -8,43 +8,83 @@ import android.widget.Toast
 import java.text.BreakIterator
 import java.util.Locale
 
-data class VoiceOptions(val language: String = "ru", val speed: Float = 1f, val pitch: Float = 1f,
-                        val split: Boolean = true, val gap: Long = 300, val speaker: Boolean = true)
+interface SpeechProvider : AutoCloseable {
+    fun read(text: String, settings: VoiceOptions)
+    fun stop()
+}
 
-class Speech(private val context: Context, private val highlight: (List<String>, Int) -> Unit) {
+fun interface ProviderFactory {
+    fun create(context: Context, highlight: (List<String>, Int) -> Unit): SpeechProvider
+}
+
+// A provider may own its own transport and playback. Switching always cancels the old line.
+class Speech(private val context: Context,
+             private val online: ProviderFactory = ProviderFactory { c, h -> AndroidSpeech(c, h) },
+             private val highlight: (List<String>, Int) -> Unit) : SpeechProvider {
+    private var provider: SpeechProvider? = null
+    private var network = false
+    override fun read(text: String, settings: VoiceOptions) {
+        if (provider == null || network != settings.online) {
+            provider?.close()
+            network = settings.online
+            provider = if (network) online.create(context, highlight) else AndroidSpeech(context, highlight)
+        }
+        provider!!.read(text, settings)
+    }
+    override fun stop() { provider?.stop() }
+    override fun close() { provider?.close() }
+}
+
+fun Collection<Voice>.available(language: String, online: Boolean) = filter {
+    it.locale.language == language && it.isNetworkConnectionRequired == online &&
+        TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in it.features.orEmpty()
+}.sortedWith(compareByDescending<Voice> { it.quality }.thenBy { it.name })
+
+class AndroidSpeech(private val context: Context,
+                    private val highlight: (List<String>, Int) -> Unit) : SpeechProvider {
     private val main = Handler(Looper.getMainLooper())
     private var generation = 0
+    private var binding = 0
     private var ready = false
-    private var closed = false
+    private var engineId = ""
     private var parts = emptyList<String>()
     private var named = false
     private var options = VoiceOptions()
     private var tts: TextToSpeech? = null
+    private var queue = emptyList<Step>()
+    private data class Step(val part: Int, val text: String = "", val silence: Long = 0)
 
-    init {
-        tts = TextToSpeech(context) { status ->
+    private fun connect() {
+        val token = ++binding
+        ready = false
+        tts?.shutdown()
+        engineId = options.engine
+        tts = TextToSpeech(context, { status ->
             main.post {
-                if (!closed) {
-                    ready = status == TextToSpeech.SUCCESS
-                    if (!ready) errorMessage()
-                    else {
-                        tts?.setOnUtteranceProgressListener(listener)
-                        if (parts.isNotEmpty()) begin()
-                    }
+                if (token != binding) return@post
+                val engine = tts ?: return@post
+                if (status != TextToSpeech.SUCCESS ||
+                    (engineId.isNotEmpty() && engine.engines.none { it.name == engineId })) {
+                    engine.shutdown()
+                    tts = null
+                    errorMessage()
+                } else {
+                    ready = true
+                    engine.setOnUtteranceProgressListener(listener)
+                    if (queue.isNotEmpty()) begin()
                 }
             }
-        }
+        }, engineId.ifEmpty { null })
     }
 
     private val listener = object : UtteranceProgressListener() {
-        override fun onStart(id: String) = dispatch(id) { highlight(parts, it) }
+        override fun onStart(id: String) = dispatch(id) { i ->
+            val step = queue[i]
+            if (step.silence == 0L) highlight(parts, step.part)
+        }
         override fun onError(id: String) = dispatch(id) { errorMessage() }
-        override fun onDone(id: String) = dispatch(id) { index ->
-            highlight(parts, -1)
-            if (index < parts.lastIndex) {
-                val current = generation
-                main.postDelayed({ if (current == generation) play(index + 1) }, if (options.split) options.gap else 0L)
-            }
+        override fun onDone(id: String) = dispatch(id) { i ->
+            if (i == queue.lastIndex) highlight(parts, -1) else play(i + 1)
         }
     }
 
@@ -54,12 +94,13 @@ class Speech(private val context: Context, private val highlight: (List<String>,
         }
     }
 
-    fun read(text: String, settings: VoiceOptions) {
+    override fun read(text: String, settings: VoiceOptions) {
         stop()
         options = settings
-        val label = Regex("""^([\p{L}][\p{L} .'-]{0,28}):\s+""").find(text)
+        val clean = cleanDialogue(text)
+        val label = Regex("""^([\p{L}][\p{L} .'-]{0,28}):\s+""").find(clean)
         named = label != null && settings.speaker
-        val body = text.drop(label?.value?.length ?: 0)
+        val body = clean.drop(label?.value?.length ?: 0)
         val sentences = BreakIterator.getSentenceInstance(Locale(settings.language))
         sentences.setText(body)
         parts = buildList {
@@ -75,47 +116,69 @@ class Speech(private val context: Context, private val highlight: (List<String>,
                 start = end
                 end = sentences.next()
             }
-        }.filter { it.isNotBlank() }.flatMap { it.chunked(TextToSpeech.getMaxSpeechInputLength()) }
+        }.filter { it.any(Char::isLetterOrDigit) }
+        queue = buildList {
+            parts.forEachIndexed { index, sentence ->
+                val spoken = pronounce(sentence, settings.dictionary)
+                for (chunk in chunks(spoken, settings.clearRussian)) {
+                    chunk.text.chunked(TextToSpeech.getMaxSpeechInputLength()).forEach {
+                        add(Step(index, it))
+                    }
+                    if (chunk.pause > 0) add(Step(index, silence = chunk.pause))
+                }
+                if (settings.split && index < parts.lastIndex && settings.gap > 0)
+                    add(Step(index, silence = settings.gap))
+            }
+        }
+        if (queue.isEmpty()) return
         highlight(parts, -1)
-        if (ready && parts.isNotEmpty()) begin()
+        if (tts == null || engineId != settings.engine) connect()
+        else if (ready) begin()
     }
 
     private fun begin() {
         val engine = tts ?: return
-        val voice = engine.voices.orEmpty().firstOrNull {
-            it.locale.language == options.language && !it.isNetworkConnectionRequired &&
-                TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in it.features.orEmpty()
-        }
+        val available = engine.voices.orEmpty().available(options.language, options.online)
+        val voice = available.find { it.name == options.selected } ?:
+            available.firstOrNull()?.takeIf { !options.online }
         if (voice == null || engine.setVoice(voice) != TextToSpeech.SUCCESS) {
             errorMessage()
             return
         }
-        engine.setSpeechRate(options.speed)
+        engine.setSpeechRate(options.rate)
         play(0)
     }
 
     private fun play(index: Int) {
         val engine = tts ?: return
-        engine.setPitch(options.pitch * if (index == 0 && named) 1.12f else 1f)
-        if (engine.speak(parts[index], TextToSpeech.QUEUE_FLUSH, null, "$generation/$index") ==
-            TextToSpeech.ERROR) errorMessage()
+        val step = queue[index]
+        val id = "$generation/$index"
+        val status = if (step.silence > 0) {
+            engine.playSilentUtterance(step.silence, TextToSpeech.QUEUE_ADD, id)
+        } else {
+            engine.setPitch(options.pitch * if (step.part == 0 && named) 1.12f else 1f)
+            engine.speak(step.text, TextToSpeech.QUEUE_ADD, null, id)
+        }
+        if (status == TextToSpeech.ERROR) errorMessage()
     }
 
     private fun errorMessage() {
         highlight(parts, -1)
-        Toast.makeText(context, "Check the offline ${options.language} voice in Android TTS settings",
+        Toast.makeText(context, "Check the selected TTS engine and ${options.language} voice",
             Toast.LENGTH_LONG).show()
     }
 
-    fun stop() {
+    override fun stop() {
         generation++
         tts?.stop()
         parts = emptyList()
+        queue = emptyList()
     }
 
-    fun close() {
-        closed = true
+    override fun close() {
+        binding++
         stop()
         tts?.shutdown()
+        tts = null
     }
 }

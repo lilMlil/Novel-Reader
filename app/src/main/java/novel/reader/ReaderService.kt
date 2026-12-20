@@ -137,7 +137,7 @@ class ReaderService : Service() {
             stopSelf()
             return false
         }
-        stable.accept(text)?.let {
+        stable.accept(novel.reader.speech.cleanDialogue(text))?.let {
             last = it
             repeatLine()
         }
