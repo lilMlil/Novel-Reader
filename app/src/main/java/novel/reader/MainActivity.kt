@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
 class MainActivity : ComponentActivity() {
+    companion object { var selected = "ru" }
     private val service get() = Intent(this, ReaderService::class.java)
     private val capture = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         if (it.resultCode == RESULT_OK && it.data != null)
@@ -53,7 +54,7 @@ class MainActivity : ComponentActivity() {
                         Button(::toggle, Modifier.fillMaxWidth().heightIn(min = 68.dp)) { Text(if (ReaderService.active.value) "Stop" else "Start") }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             for ((code, label) in listOf("ru" to "Русский", "en" to "English"))
-                                FilterChip(language == code, { language = code }, { Text(label) }, Modifier.heightIn(min = 48.dp))
+                                FilterChip(language == code, { language = code; selected = code }, { Text(label) }, Modifier.heightIn(min = 48.dp))
                         }
                         Scale("Speed", speed, .5f..2f) { speed = it }
                         Scale("Pitch", pitch, .5f..2f) { pitch = it }

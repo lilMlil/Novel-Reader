@@ -23,5 +23,8 @@ android {
 dependencies {
     implementation libs.activity
     implementation libs.material
+    implementation libs.ml
+    implementation libs.tess
+    implementation libs.store
     testImplementation libs.junit
 }

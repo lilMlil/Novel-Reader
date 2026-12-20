@@ -91,7 +91,24 @@ class ReaderService : Service() {
         refresh()
     }
 
-    private suspend fun process(bitmap: android.graphics.Bitmap): Boolean = false
+    private val recognizer by lazy { novel.reader.ocr.Recognizer(applicationContext) }
+    private var previous = ""
+    private suspend fun process(bitmap: android.graphics.Bitmap): Boolean {
+        val language = MainActivity.selected
+        val text = try {
+            withContext(Dispatchers.Default) { recognizer.read(bitmap, language) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Toast.makeText(this, "OCR unavailable", Toast.LENGTH_SHORT).show()
+            stopSelf()
+            return false
+        }
+        val changed = previous != text
+        previous = text
+        if (changed && text.isNotBlank()) Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
+        return changed
+    }
 
     override fun onDestroy() {
         active.value = false
@@ -99,6 +116,7 @@ class ReaderService : Service() {
         scope.cancel()
         selection?.close()
         screen?.close()
+        Thread { recognizer.close() }.start()
         controls?.close()
         projection?.unregisterCallback(callback)
         projection?.stop()
