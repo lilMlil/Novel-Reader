@@ -72,9 +72,17 @@ class MainActivity : ComponentActivity() {
                             verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text("Novel Reader", style = MaterialTheme.typography.headlineLarge)
                             val active = ReaderService.active.value
+                            var page by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+                            if (page.isNotEmpty()) {
+                                androidx.activity.compose.BackHandler { page = "" }
+                                OutlinedButton({ page = "" }) { Text("Back to settings") }
+                                ModelsScreen()
+                                return@Column
+                            }
                             Button(::toggle, Modifier.fillMaxWidth().heightIn(min = 68.dp)) {
                                 Text(if (active) "Stop" else "Start", style = MaterialTheme.typography.titleLarge)
                             }
+                            OutlinedButton({ page = "models" }, enabled = !active) { Text("Voice models") }
                             OutlinedTextField(prefs.profile, { save(prefs.copy(profile = it)) },
                                 enabled = !active, label = { Text("Game profile") }, singleLine = true)
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
