@@ -6,6 +6,12 @@ import android.media.projection.*
 import android.os.*
 import androidx.compose.runtime.mutableStateOf
 import novel.reader.overlay.Controls
+import novel.reader.overlay.Selection
+import novel.reader.capture.Screen
+import android.content.*
+import android.graphics.RectF
+import android.widget.Toast
+import kotlinx.coroutines.*
 
 class ReaderService : Service() {
     companion object { val active = mutableStateOf(false) }
@@ -31,8 +37,9 @@ class ReaderService : Service() {
             projection = getSystemService(MediaProjectionManager::class.java)!!
                 .getMediaProjection(Activity.RESULT_OK, grant) ?: error("Expired grant")
             projection!!.registerCallback(callback, Handler(mainLooper))
-            controls = Controls(this, { paused = it }, { stopSelf() }, { repeatLine() }, { select() })
+            controls = Controls(this, { paused = it; refresh() }, { stopSelf() }, { repeatLine() }, { select() })
             active.value = true
+            screen = Screen(this, projection!!, ::process)
         }.onFailure {
             android.util.Log.e("Reader", "Start failed", it)
             stopSelf()
@@ -40,11 +47,58 @@ class ReaderService : Service() {
         return START_NOT_STICKY
     }
 
-    private fun select() {}
     private fun repeatLine() {}
+    private val scope = MainScope()
+    private var screen: Screen? = null
+    private var selection: Selection? = null
+    private var area: RectF? = null
+    private val power by lazy { getSystemService(PowerManager::class.java)!! }
+    private val receiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = refresh()
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        registerReceiver(receiver, IntentFilter(Intent.ACTION_SCREEN_OFF).apply {
+            addAction(Intent.ACTION_SCREEN_ON)
+        })
+    }
+
+    override fun onConfigurationChanged(config: android.content.res.Configuration) {
+        super.onConfigurationChanged(config)
+        selection?.close()
+        selection = null
+        refresh()
+    }
+
+    private fun refresh() {
+        screen?.pause()
+        if (paused || !power.isInteractive || selection != null) return
+        val box = area ?: return
+        runCatching { screen?.start(scope, box) }.onFailure { stopSelf() }
+    }
+
+    private fun select() {
+        selection = Selection(this) { box ->
+            selection?.close()
+            selection = null
+            if (box != null) {
+                area = box
+                Toast.makeText(this, "Dialogue area selected", Toast.LENGTH_SHORT).show()
+            }
+            refresh()
+        }
+        refresh()
+    }
+
+    private suspend fun process(bitmap: android.graphics.Bitmap): Boolean = false
 
     override fun onDestroy() {
         active.value = false
+        unregisterReceiver(receiver)
+        scope.cancel()
+        selection?.close()
+        screen?.close()
         controls?.close()
         projection?.unregisterCallback(callback)
         projection?.stop()
